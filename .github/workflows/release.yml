@@ -12,37 +12,31 @@ permissions:
   contents: write
 
 jobs:
-  build-and-deploy:
+  build-android:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout codebase
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      # 2. Setup Java Environment (for Android APK build)
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "17"
 
-      # 3. Setup Flutter SDK
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: "stable"
           cache: true
 
-      # 4. Get Packages
       - name: Install Dependencies
         run: flutter pub get
 
-      # 5. Run Code Generation (Freezed / build_runner)
       - name: Generate Code
         run: dart run build_runner build --delete-conflicting-outputs
 
-      # 6. Generate a release keystore on the fly for CI signing
       - name: Generate Release Keystore
         run: |
           keytool -genkey -v \
@@ -55,7 +49,6 @@ jobs:
             -validity 10000 \
             -dname "CN=CI Build,O=CI,C=US"
 
-      # 7. Write key.properties so Gradle can find the signing config
       - name: Write key.properties
         run: |
           cat > $GITHUB_WORKSPACE/android/key.properties <<EOF
@@ -65,40 +58,116 @@ jobs:
           storeFile=$GITHUB_WORKSPACE/android/app/release.keystore
           EOF
 
-      # 8. Build Release APK
-      - name: Build Release APK
-        run: flutter build apk --release
-
-      # 9. Build Flutter Web Demo
       - name: Build Flutter Web
         run: flutter build web --release --base-href "/flutter_clean_starter_kit/"
 
-      # 10. Host APK in the Web Deploy Folder
-      - name: Copy APK to Web Build Folder
+      - name: Build split release APKs
         run: |
+          flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
           mkdir -p build/web/downloads
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/web/downloads/
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk build/web/downloads/
+
+      - name: Build full release APK
+        run: |
+          flutter build apk --release --target-platform android-arm64,android-x64
+          cp build/app/outputs/flutter-apk/app-release.apk build/web/downloads/app-release.apk
           cp build/app/outputs/flutter-apk/app-release.apk build/web/downloads/app-clean-starter.apk
 
-      # 11. Deploy Web App + APK Download to GitHub Pages
+      - name: Upload web and APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: build/web
+          if-no-files-found: error
+
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          cache: true
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Generate Code
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Download Visual C++ runtime
+        run: Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile "windows\vc_redist.x64.exe"
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Compile Windows setup
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
+            "/DMyAppVersion=1.0.${{ github.run_number }}" `
+            "/DSourceDir=${{ github.workspace }}\build\windows\x64\runner\Release" `
+            "/DRedist=${{ github.workspace }}\windows\vc_redist.x64.exe" `
+            "${{ github.workspace }}\windows\installer.iss"
+
+      - name: Upload Windows setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: build/windows/installer/flutter_clean_starter-setup.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [build-android, build-windows]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download web site and APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: build/web
+
+      - name: Download Windows setup
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-setup
+          path: build/web/downloads
+
       - name: Deploy to GitHub Pages
         uses: JamesIves/github-pages-deploy-action@v4
         with:
           folder: build/web
           branch: gh-pages
 
-      # 12. Create GitHub Release with APK
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
-        if: github.ref == 'refs/heads/main'
         with:
-          files: build/app/outputs/flutter-apk/app-release.apk
+          files: |
+            build/web/downloads/app-release.apk
+            build/web/downloads/app-arm64-v8a-release.apk
+            build/web/downloads/app-x86_64-release.apk
+            build/web/downloads/flutter_clean_starter-setup.exe
           tag_name: v1.0.${{ github.run_number }}
           name: Release v1.0.${{ github.run_number }}
           body: |
             Automatic release generated by GitHub Actions CI/CD.
 
-            ### Assets
-            - **Android App (APK):** Download the `app-release.apk` below.
+            ### Android
+            - `app-release.apk` installs on phones and the emulator (arm64 and x64).
+            - `app-arm64-v8a-release.apk` is the smaller phone build (Nothing Phone 2a, S23, S24, and other arm64 phones).
+            - `app-x86_64-release.apk` is the emulator build.
+
+            ### Windows
+            - `flutter_clean_starter-setup.exe` is a 64-bit installer for Windows 10, including LTSC, and Windows 11.
+            It installs the Microsoft Visual C++ runtime when that runtime is missing.
           draft: false
           prerelease: false
         env:

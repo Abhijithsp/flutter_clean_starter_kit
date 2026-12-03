@@ -1,5 +1,8 @@
 flutter/ephemeral/
 
+# Downloaded by CI while compiling the installer.
+vc_redist.x64.exe
+
 # Visual Studio user-specific files.
 *.suo
 *.user

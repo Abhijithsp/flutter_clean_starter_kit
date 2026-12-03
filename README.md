@@ -102,11 +102,11 @@ This project is pre-configured with a continuous integration and deployment (CI/
 
 ### How it works:
 When you push code changes to the `main` branch:
-1. **Tests & Compilation:** The runner sets up Java 17 and the Flutter SDK, resolves packages, and compiles the code.
-2. **Build APK:** A release Android build (`app-release.apk`) is automatically generated.
-3. **Build Web Demo:** A release Flutter Web build is compiled with a base path set to `/flutter_clean_starter_kit/`.
-4. **Deploy Web & APK:** The workflow bundles the compiled Web app, copies the release APK into the web output directory, and automatically deploys the bundle to the `gh-pages` branch.
-5. **Create GitHub Release:** A tag-based release containing the release APK is generated for version tracking.
+1. **Android:** The Ubuntu runner builds one full release APK (arm64 phones and x64 emulator) and the matching split APKs.
+2. **Windows:** The Windows runner builds a 64-bit setup exe for Windows 10, including LTSC, and Windows 11.
+3. **Web demo:** A release Flutter Web build is compiled with a base path set to `/flutter_clean_starter_kit/`.
+4. **Deploy:** The web app, APKs, and Windows setup are published to the `gh-pages` branch.
+5. **GitHub Release:** The same APKs and the Windows setup are attached to a version tag.
 
 ### Live Links:
 - **Web Demo & APK Host:** [https://abhijithsp.github.io/flutter_clean_starter_kit/](https://abhijithsp.github.io/flutter_clean_starter_kit/)
